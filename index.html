@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Keyboard Typing Tutor</title>
+<title>Type By Ear</title>
 <style>
   :root {
     --bg: #1a1d29;
@@ -134,7 +134,7 @@
 </head>
 <body>
 
-<h1>&#9000; Keyboard Typing Tutor</h1>
+<h1>&#9000; Type By Ear</h1>
 <div class="subtitle">Tap a key to hear its name. Hold it down to type it. Press <kbd>Space</kbd> to hear and check your word.</div>
 
 <div id="typingWindow" tabindex="0" role="textbox" aria-label="Typing window" aria-multiline="true"></div>
@@ -169,8 +169,10 @@
     Press <kbd>Space</kbd> and hold it &mdash; you'll hear the word you just finished typing, followed by a
     pleasant "ding" if it's a real word, or a low buzz if it isn't.<br>
     Press <kbd>Enter</kbd> and hold it to start a new line.<br>
-    Hold <kbd>Escape</kbd> down at any time to have the whole typed text read aloud from the beginning.
-    Press any key to stop it partway through.
+    Hold <kbd>Backspace</kbd> down to erase the last character &mdash; you'll hear what was erased,
+    e.g. "comma erased" or "P erased".<br>
+    Quickly tap <kbd>Space</kbd> twice in a row (without holding) at any time to have the whole typed
+    text read aloud from the beginning. Press any key to stop it partway through.
   </div>
 </div>
 
@@ -193,8 +195,14 @@
        short press  -> speak the key's name only (nothing entered)
        long press   -> beep, then commit the character/action
      This applies uniformly to letters, punctuation, space, enter,
-     backspace, and the escape/read-all trigger, so a student only
-     has to learn one rule for the whole keyboard.
+     backspace, and enter, so a student only has to learn one rule
+     for the whole keyboard.
+   - Reading the whole typed text aloud is triggered by double-tapping
+     Space (two short, un-held presses within DOUBLE_TAP_WINDOW_MS),
+     rather than a dedicated key, since Space is the easiest key for a
+     blind student to find reliably. A double-tap is only recognised
+     between two SHORT presses (neither reaching the hold threshold);
+     a held space still just types a space character as normal.
    - Hold-duration is a teacher-adjustable slider (default 600ms)
      rather than a fixed constant, per Ev's request, since the right
      dwell time will vary per student and may get removed later if
@@ -338,7 +346,6 @@ function labelForKey(e) {
   if (k === ' ') return 'space';
   if (k === 'Enter') return 'enter';
   if (k === 'Backspace') return 'backspace';
-  if (k === 'Escape') return 'escape';
   if (/^[a-zA-Z]$/.test(k)) return k.toUpperCase();
   if (PUNCTUATION_NAMES[k]) return PUNCTUATION_NAMES[k];
   if (/^[0-9]$/.test(k)) return k;
@@ -348,6 +355,17 @@ function labelForKey(e) {
 function isCharacterKey(e) {
   const k = e.key;
   return /^[a-zA-Z0-9]$/.test(k) || Boolean(PUNCTUATION_NAMES[k]);
+}
+
+// Names a character already sitting in the buffer (as opposed to
+// labelForKey, which names a live keypress). Used to announce what
+// backspace just erased, e.g. "comma erased" or "P erased".
+function nameForChar(ch) {
+  if (ch === ' ') return 'space';
+  if (ch === '\n') return 'new line';
+  if (/^[a-zA-Z]$/.test(ch)) return ch.toUpperCase();
+  if (PUNCTUATION_NAMES[ch]) return PUNCTUATION_NAMES[ch];
+  return ch;
 }
 
 // ---------- Typing window state ----------
@@ -365,8 +383,14 @@ function appendChar(ch) {
 }
 
 function backspaceChar() {
+  if (buffer.length === 0) {
+    speak('Nothing to erase.');
+    return;
+  }
+  const erased = buffer.slice(-1);
   buffer = buffer.slice(0, -1);
   renderBuffer();
+  speak(nameForChar(erased) + ' erased');
 }
 
 function setStatus(msg) {
@@ -392,6 +416,11 @@ function checkJustFinishedWord() {
 let holdDurationMs = 600;
 const holdTimers = new Map(); // key -> {timeoutId, committed}
 let readAllInProgress = false;
+
+// Double-tap-space detection: two SHORT (un-held) space presses within
+// this window trigger a full read-aloud of the typed text.
+const DOUBLE_TAP_WINDOW_MS = 500;
+let lastShortSpaceTapAt = 0;
 
 function handleKeyDown(e) {
   // Ignore auto-repeat from holding a key (we manage our own timing).
@@ -429,6 +458,17 @@ function handleKeyUp(e) {
   if (!state) return;
   if (!state.committed) {
     clearTimeout(state.timeoutId);
+
+    // Track short (un-held) space presses for double-tap detection.
+    if (key === ' ') {
+      const now = Date.now();
+      if (now - lastShortSpaceTapAt <= DOUBLE_TAP_WINDOW_MS) {
+        lastShortSpaceTapAt = 0; // reset so a third tap doesn't chain-trigger
+        startReadAll();
+      } else {
+        lastShortSpaceTapAt = now;
+      }
+    }
   }
   holdTimers.delete(key);
 }
@@ -442,14 +482,12 @@ function commitKey(e, key) {
     checkJustFinishedWord();
   } else if (key === 'Backspace') {
     backspaceChar();
-  } else if (key === 'Escape') {
-    startReadAll();
   } else if (isCharacterKey(e)) {
     appendChar(key);
   }
 }
 
-// ---------- Read entire text aloud (Escape long-press or button) ----------
+// ---------- Read entire text aloud (double-tap space, or button) ----------
 function startReadAll() {
   const text = buffer.trim();
   if (!text) { speak('Nothing typed yet.'); return; }
