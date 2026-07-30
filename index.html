@@ -170,7 +170,8 @@
     pleasant "ding" if it's a real word, or a low buzz if it isn't.<br>
     Press <kbd>Enter</kbd> and hold it to start a new line.<br>
     Hold <kbd>Backspace</kbd> down to erase the last character &mdash; you'll hear what was erased,
-    e.g. "comma erased" or "P erased".<br>
+    e.g. "comma erased", followed by the remaining letters of the word spelled out,
+    e.g. "H E L remaining".<br>
     Quickly tap <kbd>Space</kbd> twice in a row (without holding) at any time to have the whole typed
     text read aloud from the beginning. Press any key to stop it partway through.
   </div>
@@ -390,7 +391,22 @@ function backspaceChar() {
   const erased = buffer.slice(-1);
   buffer = buffer.slice(0, -1);
   renderBuffer();
-  speak(nameForChar(erased) + ' erased');
+
+  const erasedName = nameForChar(erased);
+
+  // Announce what's left of the word currently being typed (the run of
+  // non-whitespace characters at the very end of the buffer), spelled
+  // out letter by letter so it isn't mispronounced as a whole word -
+  // e.g. after erasing the second "L" of "HELL", say "L erased. H E L remaining."
+  const remainingMatch = buffer.match(/([^\s]+)$/);
+  const remaining = remainingMatch ? remainingMatch[1] : '';
+
+  if (remaining) {
+    const spelled = remaining.split('').map(nameForChar).join(' ');
+    speak(erasedName + ' erased. ' + spelled + ' remaining');
+  } else {
+    speak(erasedName + ' erased');
+  }
 }
 
 function setStatus(msg) {
